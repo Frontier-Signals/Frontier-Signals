@@ -960,12 +960,23 @@
         target.restore();
     }
 
+    function catalogueStarVisible(state, star, vector) {
+        if (!state.catalogueSettings) return true;
+        const altitude = rad2deg(Math.asin(clamp(dot(vector, state.viewPole), -1, 1)));
+        return PoleShiftCatalogue.eligible(star, altitude, state.catalogueSettings);
+    }
+
+    function catalogueArc(state, vectors) {
+        return state.catalogueSettings ? PoleShiftCatalogue.clipAltitude(vectors, state.viewPole, state.catalogueSettings.minAltitude) : vectors;
+    }
+
     function drawStars(target, theme, state, basis, center, radius, scale = 1) {
         const source = state.skyFilter === 'all' && starCatalogLoaded && starCatalog.length ? starCatalog : navigationStars;
         target.save();
         source.forEach(star => {
             if (state.skyFilter === 'zodiac' && star.constellation && !zodiacCodes.has(constellationCodeFromName(star.constellation))) return;
             const vector = rotateSeason(vectorFromRaDec(star.ra, star.dec), state.skyRotationDeg, state.northPole);
+            if (!catalogueStarVisible(state, star, vector)) return;
             const point = projectVector(vector, state.viewPole, basis, center, radius);
             if (!point) return;
             const size = clamp((6.75 - star.mag) * 0.46, 0.82, 4.25) * scale;
@@ -998,7 +1009,7 @@
             const visiblePoints = [];
             target.strokeStyle = constellation.kind === 'zodiac' ? theme.accent : theme.faint;
             if (isSelected) target.strokeStyle = '#ffffff';
-            target.lineWidth = (isSelected ? 2.6 : constellation.kind === 'asterism' ? 1.7 : 1.15) * scale;
+            target.lineWidth = (isSelected ? 2.6 : constellation.kind === 'asterism' ? 1.7 : 1.15) * scale * (state.catalogueSettings && state.catalogueSettings.preset === 'field' ? 1.5 : 1);
             target.globalAlpha = isSelected ? 1 : constellation.kind === 'zodiac' ? 0.72 : 0.84;
             const paths = constellation.segments
                 ? constellation.segments.map(segment => [segment.from, segment.to])
@@ -1007,14 +1018,17 @@
                 const vectors = path.map(star => star && rotateSeason(vectorFromRaDec(star.ra, star.dec), state.skyRotationDeg, state.northPole));
                 for (let i = 1; i < vectors.length; i++) {
                     if (!vectors[i - 1] || !vectors[i]) continue;
-                    const points = constellationArc(vectors[i - 1], vectors[i], state.viewPole, state.visibleMode === 'full')
-                        .map(vector => projectVector(vector, state.viewPole, basis, center, radius));
+                    if (state.catalogueSettings && (path[i - 1].mag > state.catalogueSettings.maxMagnitude || path[i].mag > state.catalogueSettings.maxMagnitude)) continue;
+                    const points = catalogueArc(state, constellationArc(vectors[i - 1], vectors[i], state.viewPole, state.visibleMode === 'full'))
+                        .map(vector => vector && projectVector(vector, state.viewPole, basis, center, radius));
                     target.beginPath();
-                    points.forEach((point, index) => {
-                        if (!point) return;
+                    let started = false;
+                    points.forEach(point => {
+                        if (!point) { started = false; return; }
                         visiblePoints.push(point);
-                        if (index === 0) target.moveTo(point.x, point.y);
+                        if (!started) target.moveTo(point.x, point.y);
                         else target.lineTo(point.x, point.y);
+                        started = true;
                     });
                     target.stroke();
                 }
@@ -1131,6 +1145,7 @@
         const mode = labelModeSettings[state.labelMode] || labelModeSettings.essential;
         navigationStars
             .filter(star => {
+                if (!catalogueStarVisible(state, star, rotateSeason(vectorFromRaDec(star.ra, star.dec), state.skyRotationDeg, state.northPole))) return false;
                 if (state.skyFilter === 'zodiac' && !zodiacCodes.has(constellationCodeFromName(star.constellation))) return star.id === selectedObjectId;
                 if (state.skyFilter === 'navigation') return star.mag <= 2.25 || star.id === selectedObjectId || ['polaris', 'thuban', 'kochab', 'pherkad', 'acrux', 'mimosa'].includes(star.id);
                 return star.mag <= mode.starMag || star.id === selectedObjectId || ['polaris', 'thuban', 'kochab', 'pherkad'].includes(star.id);
@@ -1173,11 +1188,13 @@
         const moonLongitude = wrap360(sunLongitude + state.moonAge * 12.19075);
         const moonVector = rotateSeason(eclipticToEquatorial(moonLongitude), state.skyRotationDeg, state.northPole);
         planets.forEach(planet => {
-            const point = projectVector(rotateSeason(planet.vector, state.skyRotationDeg, state.northPole), state.viewPole, basis, center, radius);
+            const vector = rotateSeason(planet.vector, state.skyRotationDeg, state.northPole);
+            if (state.catalogueSettings && rad2deg(Math.asin(clamp(dot(vector, state.viewPole), -1, 1))) < state.catalogueSettings.minAltitude) return;
+            const point = projectVector(vector, state.viewPole, basis, center, radius);
             if (!point) return;
             const isSelected = selectedObjectId === `planet-${planet.name.toLowerCase()}`;
             target.save();
-            target.fillStyle = planet.color;
+            target.fillStyle = state.catalogueSettings && state.catalogueSettings.preset === 'field' ? theme.star : planet.color;
             target.beginPath();
             target.arc(point.x, point.y, (isSelected ? 11 : 7) * scale, 0, pi * 2);
             target.fill();
@@ -1196,14 +1213,15 @@
             });
             target.restore();
         });
-        const moonPoint = projectVector(moonVector, state.viewPole, basis, center, radius);
+        const moonPoint = state.catalogueSettings && rad2deg(Math.asin(clamp(dot(moonVector, state.viewPole), -1, 1))) < state.catalogueSettings.minAltitude
+            ? null : projectVector(moonVector, state.viewPole, basis, center, radius);
         if (moonPoint) {
             target.save();
-            target.fillStyle = '#eef4ff';
+            target.fillStyle = state.catalogueSettings && state.catalogueSettings.preset === 'field' ? theme.star : '#eef4ff';
             target.beginPath();
             target.arc(moonPoint.x, moonPoint.y, 10 * scale, 0, pi * 2);
             target.fill();
-            target.fillStyle = theme.moonShadow || theme.background;
+            target.fillStyle = state.catalogueSettings && state.catalogueSettings.preset === 'field' ? theme.background : theme.moonShadow || theme.background;
             target.beginPath();
             target.arc(moonPoint.x + 4 * scale, moonPoint.y - 2 * scale, 6 * scale, 0, pi * 2);
             target.fill();
@@ -1230,12 +1248,12 @@
         drawDirections(target, theme, center, radius, exportScale, printFriendly);
         if (!controls.showRaGrid || controls.showRaGrid.checked) drawRaDecLabels(target, theme, center, radius, exportScale);
         if (!controls.showAltGrid || controls.showAltGrid.checked) drawAltitudeGrid(target, theme, center, radius, exportScale);
-        drawEcliptic(target, theme, state, basis, center, radius, exportScale);
+        if (!layout.starsOnly) drawEcliptic(target, theme, state, basis, center, radius, exportScale);
         drawStars(target, theme, state, basis, center, radius, exportScale);
         drawConstellations(target, theme, state, basis, center, radius, labelBoxes, exportScale);
         drawNamedStars(target, theme, state, basis, center, radius, labelBoxes, exportScale);
-        const longitudes = drawPlanetsAndMoon(target, theme, state, basis, center, radius, labelBoxes, exportScale);
-        drawFooter(target, theme, state, longitudes, w, h, exportScale, layout.footerY, printFriendly);
+        const longitudes = layout.starsOnly ? {} : drawPlanetsAndMoon(target, theme, state, basis, center, radius, labelBoxes, exportScale);
+        if (!layout.skipFooter) drawFooter(target, theme, state, longitudes, w, h, exportScale, layout.footerY, printFriendly);
         if (controls.exportInset && controls.exportInset.checked && exportScale > 1.5) {
             drawExportInset(target, theme, state, longitudes, w, h, exportScale, layout, printFriendly);
             drawExportTips(target, theme, layout.tipsX || w - 1240 * exportScale, layout.tipsY || 42 * exportScale, 418 * exportScale, exportScale, printFriendly);
@@ -1642,6 +1660,293 @@
         printWindow.focus();
     }
 
+    function drawPoleCatalogue(target, theme, state, entry) {
+        const pole = { x: 0, y: 0, z: entry.id === 'north-pole' ? 1 : -1 };
+        const center = { x: 1000, y: 1000 }, radius = 820;
+        const basis = makeShiftedSkyBasis(pole, state.viewPole);
+        const point = vector => {
+            const p = PoleShiftCatalogue.polarCoordinates(vector, pole, state.viewPole);
+            return p && { x: center.x + radius * p.x, y: center.y + radius * p.y, altitude: p.altitude };
+        };
+        const apparent = star => rotateSeason(vectorFromRaDec(star.ra, star.dec), state.skyRotationDeg, state.northPole);
+        target.fillStyle = theme.background;
+        target.fillRect(0, 0, 2000, 2000);
+        // Shade the region below the actual habitat horizon, rather than
+        // confusing the pole-centered cap with the observer's visible hemisphere.
+        const mask = document.createElement('canvas');
+        mask.width = mask.height = 400;
+        const maskCtx = mask.getContext('2d'), pixels = maskCtx.createImageData(400, 400);
+        for (let y = 0; y < 400; y++) for (let x = 0; x < 400; x++) {
+            const nx = (x + 0.5 - 200) / 200, ny = (y + 0.5 - 200) / 200, r = Math.hypot(nx, ny);
+            if (r > 1) continue;
+            const angle = deg2rad(50) * r, s = r > 0 ? Math.sin(angle) / r : 0;
+            const vector = { x: pole.x * Math.cos(angle) + s * (nx * basis.east.x - ny * basis.north.x),
+                y: pole.y * Math.cos(angle) + s * (nx * basis.east.y - ny * basis.north.y),
+                z: pole.z * Math.cos(angle) + s * (nx * basis.east.z - ny * basis.north.z) };
+            if (dot(vector, state.viewPole) < 0) pixels.data[(y * 400 + x) * 4 + 3] = 140;
+        }
+        maskCtx.putImageData(pixels, 0, 0);
+        target.drawImage(mask, 180, 180, 1640, 1640);
+        mask.width = mask.height = 0;
+        target.lineWidth = 2;
+        for (const degrees of [10, 25, 50]) {
+            target.strokeStyle = theme.gridBold;
+            target.beginPath(); target.arc(1000, 1000, radius * degrees / 50, 0, pi * 2); target.stroke();
+            target.fillStyle = theme.label; target.font = '24px Arial';
+            target.fillText(`${degrees}${DEG} from pole`, 1010, 1000 - radius * degrees / 50 + 30);
+        }
+        const line = (vectors, color, width = 2, dashed = false) => {
+            target.strokeStyle = color; target.lineWidth = width; target.setLineDash(dashed ? [16, 12] : []);
+            target.beginPath(); let started = false;
+            for (const vector of vectors) {
+                const p = point(vector);
+                if (!p) { started = false; continue; }
+                if (started) target.lineTo(p.x, p.y); else target.moveTo(p.x, p.y);
+                started = true;
+            }
+            target.stroke(); target.setLineDash([]);
+        };
+        for (const figure of figureConstellations) for (const segment of figure.segments) {
+            if (segment.from.mag > state.catalogueSettings.maxMagnitude || segment.to.mag > state.catalogueSettings.maxMagnitude) continue;
+            const arc = catalogueArc(state, constellationArc(apparent(segment.from), apparent(segment.to), state.viewPole, true));
+            // Null separators preserve gaps where the arc dips below the altitude limit.
+            const chunks = []; let chunk = [];
+            for (const vector of arc) { if (vector) chunk.push(vector); else { chunks.push(chunk); chunk = []; } }
+            chunks.push(chunk);
+            for (const points of chunks) line(points, theme.faint, state.catalogueSettings.preset === 'field' ? 4 : 2);
+        }
+        for (const star of starCatalog) {
+            const vector = apparent(star);
+            if (!catalogueStarVisible(state, star, vector)) continue;
+            const p = point(vector); if (!p) continue;
+            target.globalAlpha = p.altitude >= 0 ? 0.85 : 0.22;
+            target.fillStyle = theme.star; target.beginPath();
+            target.arc(p.x, p.y, clamp((6.7 - star.mag) * 1.1, 1, 6), 0, pi * 2); target.fill();
+        }
+        target.globalAlpha = 1;
+        const horizonBasis = makeBasis(state.viewPole);
+        line(Array.from({ length: 721 }, (_, index) => {
+            const angle = index * pi / 360;
+            return { x: horizonBasis.east.x * Math.cos(angle) + horizonBasis.north.x * Math.sin(angle),
+                y: horizonBasis.east.y * Math.cos(angle) + horizonBasis.north.y * Math.sin(angle),
+                z: horizonBasis.east.z * Math.cos(angle) + horizonBasis.north.z * Math.sin(angle) };
+        }), theme.accent, 5, true);
+        const byId = new Map(navigationStars.map(star => [star.id, star]));
+        const pointers = pole.z > 0 ? ['merak', 'dubhe'] : ['gacrux', 'acrux'];
+        const guides = pointers.every(id => byId.get(id).mag <= state.catalogueSettings.maxMagnitude)
+            ? pointers.map(id => apparent(byId.get(id))) : [];
+        if (guides.length) guides.push(pole);
+        for (let i = 1; i < guides.length; i++) {
+            const arc = catalogueArc(state, constellationArc(guides[i - 1], guides[i], state.viewPole, true));
+            let chunk = [];
+            for (const vector of [...arc, null]) {
+                if (vector) chunk.push(vector); else { line(chunk, theme.accent, 3, true); chunk = []; }
+            }
+        }
+        const labels = [];
+        for (const star of navigationStars.filter(star => star.mag <= 3.7 || pointers.includes(star.id) || star.id === 'polaris')) {
+            const vector = apparent(star);
+            if (!catalogueStarVisible(state, star, vector)) continue;
+            const p = point(vector); if (!p) continue;
+            target.globalAlpha = p.altitude >= 0 ? 1 : 0.45;
+            target.fillStyle = theme.star; target.beginPath(); target.arc(p.x, p.y, 7, 0, pi * 2); target.fill();
+            drawPlacedLabel(target, `${star.name}${p.altitude < 0 ? ' (below)' : ''}`, p.x + 12, p.y - 10,
+                { color: theme.label, font: state.catalogueSettings.preset === 'field' ? '35px Arial' : '29px Arial', boxes: labels, scale: 2.5 });
+        }
+        target.globalAlpha = 1;
+        target.strokeStyle = theme.accent; target.lineWidth = 4;
+        target.beginPath(); target.moveTo(980, 1000); target.lineTo(1020, 1000); target.moveTo(1000, 980); target.lineTo(1000, 1020); target.stroke();
+        const altitude = rad2deg(Math.asin(clamp(dot(pole, state.viewPole), -1, 1)));
+        target.textAlign = 'center'; target.fillStyle = theme.label; target.font = '32px Arial';
+        target.fillText(`${pole.z > 0 ? 'North' : 'South'} celestial pole: ${Math.abs(altitude).toFixed(2)}${DEG} ${altitude >= 0 ? 'above' : 'below'} horizon`, 1000, 78);
+        target.font = '26px Arial';
+        target.fillText('Top: toward habitat zenith meridian | Dashed curve: actual horizon', 1000, 128);
+        target.fillText(`Star targets: altitude >= ${state.catalogueSettings.minAltitude}${DEG}, magnitude <= ${state.catalogueSettings.maxMagnitude} | Shading: below horizon`, 1000, 1900);
+        target.fillText(pole.z > 0 ? 'Polaris is near the pole; the pointer guide is Merak - Dubhe.' : 'No bright south pole star; use Southern Cross pattern as a guide.', 1000, 1945);
+        target.textAlign = 'left';
+    }
+
+    function drawCatalogueTracks(target, theme, state) {
+        const basis = makeShiftedSkyBasis(state.viewPole, state.northPole);
+        const stars = navigationStars.filter(star => star.mag <= Math.min(3, state.catalogueSettings.maxMagnitude)
+            && catalogueStarVisible(state, star, rotateSeason(vectorFromRaDec(star.ra, star.dec), state.skyRotationDeg, state.northPole))
+            && PoleShiftCatalogue.classifyStar(star.dec, state.shiftedLatitude) === 'circumpolar')
+            .sort((a, b) => a.mag - b.mag).slice(0, 12);
+        target.save();
+        target.strokeStyle = theme.accent; target.fillStyle = theme.accent; target.lineWidth = 3;
+        for (const star of stars) {
+            const vectors = Array.from({ length: 181 }, (_, index) => rotateSeason(vectorFromRaDec(star.ra, star.dec), state.skyRotationDeg - index * 2, state.northPole));
+            const path = catalogueArc(state, vectors).map(vector => vector && projectVector(vector, state.viewPole, basis, { x: 1000, y: 1000 }, 820));
+            target.beginPath();
+            let started = false;
+            path.forEach(p => { if (!p) { started = false; return; } if (started) target.lineTo(p.x, p.y); else target.moveTo(p.x, p.y); started = true; });
+            target.stroke();
+            const arrowIndex = path.findIndex((p, index) => index > 4 && p && path[index - 1]);
+            const a = path[arrowIndex - 1], b = path[arrowIndex];
+            if (a && b) {
+                const angle = Math.atan2(b.y - a.y, b.x - a.x);
+                target.beginPath(); target.moveTo(b.x, b.y);
+                target.lineTo(b.x - 18 * Math.cos(angle - 0.45), b.y - 18 * Math.sin(angle - 0.45));
+                target.lineTo(b.x - 18 * Math.cos(angle + 0.45), b.y - 18 * Math.sin(angle + 0.45)); target.closePath(); target.fill();
+            }
+        }
+        target.textAlign = 'center'; target.font = '28px Arial'; target.fillStyle = theme.label;
+        if (stars.length) {
+            const elevatedPole = { x: 0, y: 0, z: state.shiftedLatitude >= 0 ? 1 : -1 };
+            const p = projectVector(elevatedPole, state.viewPole, basis, { x: 1000, y: 1000 }, 820);
+            if (p) {
+                target.strokeStyle = theme.accent; target.beginPath();
+                target.moveTo(p.x - 14, p.y); target.lineTo(p.x + 14, p.y);
+                target.moveTo(p.x, p.y - 14); target.lineTo(p.x, p.y + 14); target.stroke();
+                target.fillText(elevatedPole.z > 0 ? 'North celestial pole' : 'South celestial pole', p.x, p.y + 40);
+            }
+        }
+        target.fillText(stars.length ? 'Sidereal tracks clipped to altitude limit; arrows follow increasing UTC.' : 'No bright circumpolar stars meet the selected limits at this instant.', 1000, 1970);
+        target.restore();
+    }
+
+    function renderCatalogueChart(base, theme, entry) {
+        // The legacy renderer reads a few controls. Override only during this
+        // synchronous offscreen draw, then restore before yielding to the UI.
+        const values = { projection: base.projection, visibleMode: 'visible', labelMode: entry.labelMode, skyFilter: entry.skyFilter };
+        const checks = { showConstellations: true, showConstellationLabels: true, showRaGrid: false, showAltGrid: entry.altitudeGrid, exportInset: false };
+        const saved = [];
+        const previousObject = selectedObjectId;
+        let output;
+        try {
+            for (const [property, changes] of [['value', values], ['checked', checks]]) {
+                for (const [key, value] of Object.entries(changes)) {
+                    saved.push([controls[key], property, controls[key][property]]);
+                    controls[key][property] = value;
+                }
+            }
+            selectedObjectId = '';
+            const observationDate = entry.utc;
+            const state = { ...base, ...values, observationDate,
+                siderealDeg: localSiderealDegrees(observationDate, base.shiftedLongitude),
+                skyRotationDeg: wrap360(-greenwichSiderealDegrees(observationDate)),
+                moonAge: estimateMoonAge(observationDate) };
+            output = document.createElement('canvas');
+            output.width = output.height = 2000;
+            const direction = ['direction-overview', 'north-pole', 'south-pole', 'star-tracks'].includes(entry.id);
+            const context = output.getContext('2d');
+            if (entry.id === 'north-pole' || entry.id === 'south-pole') drawPoleCatalogue(context, theme, state, entry);
+            else {
+                drawChart(context, 2000, 2000, state, theme, state.catalogueSettings.preset === 'field' ? 2.9 : 2.5,
+                    { center: { x: 1000, y: 1000 }, radius: 820, skipFooter: true, starsOnly: direction });
+                if (state.catalogueSettings.minAltitude > 0) {
+                    const r = projectedRadius(deg2rad(90 - state.catalogueSettings.minAltitude), 820, state.projection, false);
+                    context.strokeStyle = theme.accent; context.lineWidth = 3; context.setLineDash([12, 10]);
+                    context.beginPath(); context.arc(1000, 1000, r, 0, pi * 2); context.stroke(); context.setLineDash([]);
+                    context.fillStyle = theme.label; context.font = '27px Arial'; context.textAlign = 'left';
+                    context.fillText(`Minimum altitude ${state.catalogueSettings.minAltitude}${DEG}`, 200, 80);
+                }
+                if (entry.id === 'star-tracks') drawCatalogueTracks(context, theme, state);
+            }
+            const encoded = output.toDataURL('image/jpeg', 0.94).split(',')[1];
+            const binary = atob(encoded);
+            return { width: output.width, height: output.height, bytes: Uint8Array.from(binary, character => character.charCodeAt(0)) };
+        } finally {
+            for (const [control, property, value] of saved) control[property] = value;
+            selectedObjectId = previousObject;
+            if (output) output.width = output.height = 0;
+        }
+    }
+
+    function initializeCatalogue() {
+        const generate = document.getElementById('pssc-catalogue-generate');
+        if (!generate) return;
+        const cancel = document.getElementById('pssc-catalogue-cancel');
+        const year = document.getElementById('pssc-catalogue-year');
+        const time = document.getElementById('pssc-catalogue-time');
+        const mode = document.getElementById('pssc-catalogue-mode');
+        const preset = document.getElementById('pssc-catalogue-preset');
+        const altitude = document.getElementById('pssc-catalogue-altitude');
+        const magnitude = document.getElementById('pssc-catalogue-magnitude');
+        const tables = document.getElementById('pssc-catalogue-tables');
+        preset.addEventListener('change', () => {
+            if (preset.value === 'field') { altitude.value = '15'; magnitude.value = '3.5'; tables.checked = true; }
+        });
+        const date = document.getElementById('pssc-catalogue-date');
+        const status = document.getElementById('pssc-catalogue-status');
+        const progress = document.getElementById('pssc-catalogue-progress');
+        year.value = String(getObservationDate().getUTCFullYear());
+        date.value = shiftedSolarDate(getObservationDate(), getViewState().shiftedLongitude).toISOString().slice(0, 10);
+        const updateType = () => {
+            const dated = mode.value === 'night' || mode.value === 'direction';
+            document.getElementById('pssc-catalogue-year-row').hidden = dated;
+            document.getElementById('pssc-catalogue-date-row').hidden = !dated;
+            document.querySelector('label[for="pssc-catalogue-time"]').textContent = mode.value === 'night' ? 'Start solar time' : 'Habitat solar time';
+            document.getElementById('pssc-catalogue-description').textContent = mode.value === 'night'
+                ? 'Six navigation charts at two-hour intervals over ten hours, starting on the selected habitat solar date. Dates roll past midnight. Selected hours may include daylight; this is not a darkness prediction. Adds a cover and guide.'
+                : mode.value === 'direction'
+                    ? 'Four stars-only charts: horizon overview, north and south pole close-ups, and circumpolar tracks. Pole pages use a 50-degree equidistant cap with below-horizon shading; other pages retain your projection. Adds a cover and guide.'
+                    : 'Uses the selected pole, habitat, map style and projection. Four seasonal dates share one habitat solar observing hour. Standard has overview, navigation and detail charts; compact has overviews. Adds a cover and guide.';
+        };
+        mode.addEventListener('change', () => { if (mode.value === 'night') time.value = '18:00'; updateType(); });
+        updateType();
+        let controller;
+        cancel.addEventListener('click', () => { if (controller) controller.abort(); });
+        generate.addEventListener('click', async () => {
+            if (controller) return;
+            let started = false;
+            try {
+                if (typeof PoleShiftCatalogue === 'undefined') throw new Error('Catalogue script is unavailable. Reload the page with all chart files present.');
+                if (!starCatalog.length || !figureConstellationsLoaded || !earthTexture) throw new Error('Wait for the full star catalogue, constellation figures and Earth texture to load, then try again.');
+                const limits = PoleShiftCatalogue.settings({ minAltitude: altitude.value === '' ? NaN : Number(altitude.value),
+                    maxMagnitude: magnitude.value === '' ? NaN : Number(magnitude.value), preset: preset.value });
+                const base = { ...getViewState(), catalogueSettings: limits };
+                const theme = limits.preset === 'field'
+                    ? { ...themeSettings.inkprint, grid: 'rgba(0,0,0,0.25)', gridBold: '#555555', faint: '#333333', accent: '#111111', starGlow: null }
+                    : themeSettings[controls.theme.value] || themeSettings.frontier;
+                const options = {
+                    ...limits, includeTables: tables.checked, referenceStars: navigationStars, siderealAt: greenwichSiderealDegrees,
+                    year: ['night', 'direction'].includes(mode.value) ? Number(date.value.slice(0, 4)) : Number(year.value),
+                    solarDate: date.value, solarTime: time.value, mode: mode.value,
+                    longitude: base.shiftedLongitude, latitude: base.shiftedLatitude, longitudeDefined: base.longitudeDefined,
+                    metadata: {
+                        pole: formatCoordinate(base.lat, base.lon), habitat: formatCoordinate(base.habitatLat, base.habitatLon),
+                        shiftedHabitat: formatCoordinate(base.shiftedLatitude, base.shiftedLongitude),
+                        style: limits.preset === 'field' ? 'Field print' : controls.theme.selectedOptions[0].textContent.trim(), projection: projectionLabels[base.projection] || base.projection,
+                    },
+                };
+                const entries = PoleShiftCatalogue.plan(options);
+                controller = new AbortController();
+                started = true;
+                generate.disabled = true;
+                year.disabled = time.disabled = mode.disabled = date.disabled = true;
+                preset.disabled = altitude.disabled = magnitude.disabled = tables.disabled = true;
+                cancel.hidden = progress.hidden = false;
+                progress.value = 0;
+                progress.max = entries.length;
+                const pdf = await PoleShiftCatalogue.generate(options, entry => renderCatalogueChart(base, theme, entry), {
+                    signal: controller.signal,
+                    progress: (done, total, entry) => {
+                        progress.value = done;
+                        status.textContent = entry ? `Rendering ${done + 1} of ${total}: ${entry.month}, ${entry.title}...` : 'Assembling PDF...';
+                    },
+                });
+                const url = URL.createObjectURL(pdf);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `pole-shift-catalogue-${['night', 'direction'].includes(options.mode) ? options.solarDate : options.year}-${options.mode}.pdf`;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                status.textContent = `Downloaded ${entries.length} charts, cover, guide and ${pdf.catalogueSummary.tablePages} observation table pages (${pdf.catalogueSummary.pages} PDF pages).`;
+            } catch (error) {
+                status.textContent = error.name === 'AbortError' ? 'Catalogue cancelled. No PDF downloaded.' : `Could not create catalogue: ${error.message}`;
+                if (error.name !== 'AbortError') console.error('Catalogue generation failed:', error);
+            } finally {
+                controller = undefined;
+                if (started) {
+                    generate.disabled = year.disabled = time.disabled = mode.disabled = date.disabled = false;
+                    preset.disabled = altitude.disabled = magnitude.disabled = tables.disabled = false;
+                    cancel.hidden = progress.hidden = true;
+                }
+            }
+        });
+    }
+
     function populateObjectSearch() {
         if (!controls.objectSearch) return;
         const previous = controls.objectSearch.value;
@@ -1683,6 +1988,7 @@
         syncInputs(controls.habitatLon, controls.habitatLonInput);
         setObservationDate(new Date());
         syncHabitatPreset();
+        initializeCatalogue();
 
         controls.lat.addEventListener('input', () => {
             syncInputs(controls.lat, controls.latInput);

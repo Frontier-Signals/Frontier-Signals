@@ -227,6 +227,57 @@
                 </div>
             </section>
 
+            <section class="pssc-panel">
+                <div class="pssc-panel-header"><h2>Navigation PDF Catalogues</h2></div>
+                <div class="pssc-control-row pssc-select-row">
+                    <label for="pssc-catalogue-mode">Type</label>
+                    <select id="pssc-catalogue-mode">
+                        <option value="standard">Seasonal standard: 12 charts</option>
+                        <option value="compact">Seasonal compact: 4 charts</option>
+                        <option value="night">One-night navigation: 6 charts</option>
+                        <option value="direction">Pole / direction finder: 4 charts</option>
+                    </select>
+                </div>
+                <div class="pssc-control-row pssc-catalogue-field" id="pssc-catalogue-year-row">
+                    <label for="pssc-catalogue-year">Year</label>
+                    <input id="pssc-catalogue-year" type="number" min="1900" max="2100" step="1" />
+                </div>
+                <div class="pssc-control-row pssc-catalogue-field" id="pssc-catalogue-date-row" hidden>
+                    <label for="pssc-catalogue-date">Habitat solar date</label>
+                    <input id="pssc-catalogue-date" type="date" min="1900-01-01" max="2100-12-31" />
+                </div>
+                <div class="pssc-control-row">
+                    <label for="pssc-catalogue-time">Habitat solar time</label>
+                    <input id="pssc-catalogue-time" type="time" value="22:00" step="60" />
+                </div>
+                <div class="pssc-control-row pssc-select-row">
+                    <label for="pssc-catalogue-preset">Output</label>
+                    <select id="pssc-catalogue-preset">
+                        <option value="selected">Selected map style</option>
+                        <option value="field">Field print</option>
+                    </select>
+                </div>
+                <div class="pssc-control-row pssc-catalogue-field">
+                    <label for="pssc-catalogue-altitude">Minimum altitude (&deg;)</label>
+                    <input id="pssc-catalogue-altitude" type="number" min="0" max="89" step="1" value="0" />
+                </div>
+                <div class="pssc-control-row pssc-catalogue-field">
+                    <label for="pssc-catalogue-magnitude">Star magnitude limit</label>
+                    <input id="pssc-catalogue-magnitude" type="number" min="-2" max="6.6" step="0.1" value="6.6" />
+                </div>
+                <div class="pssc-checkbox-row">
+                    <label><input id="pssc-catalogue-tables" type="checkbox" checked /> Include observation tables</label>
+                </div>
+                <p class="pssc-small-info">Smaller magnitude limits keep brighter stars. Limits apply to star markers, connecting figures and reference tables; altitude also limits planets and Moon. Pole markers and horizon guides remain as geometric references. Field print uses white paper, larger labels and strong lines, starting at 15&deg; altitude and magnitude 3.5; adjust either limit as needed.</p>
+                <p id="pssc-catalogue-description" class="pssc-small-info">Uses the selected pole, habitat, map style and projection. Four representative seasonal dates share this shifted habitat solar observing hour. Each PDF adds a cover and guide.</p>
+                <div class="pssc-export-actions">
+                    <button id="pssc-catalogue-generate" class="button" type="button">Download PDF Catalogue</button>
+                    <button id="pssc-catalogue-cancel" class="button" type="button" hidden>Cancel generation</button>
+                </div>
+                <progress id="pssc-catalogue-progress" max="12" value="0" hidden aria-label="Catalogue generation progress"></progress>
+                <p id="pssc-catalogue-status" class="pssc-small-info" role="status" aria-live="polite"></p>
+            </section>
+
             <section class="pssc-panel pssc-sources-panel">
                 <div class="pssc-panel-header">
                     <h2>Legend & Notes</h2>
@@ -267,6 +318,7 @@
 
     <script src="script.js"></script>
     <script src="pole-shift-star-chart-assets.js"></script>
+    <script src="pole-shift-catalogue.js"></script>
     <script src="pole-shift-star-chart.js"></script>
 </body>
 </html>

@@ -110,6 +110,8 @@
 }
 
 .pssc-control-row input[type="number"],
+.pssc-control-row input[type="time"],
+.pssc-control-row input[type="date"],
 .pssc-control-row select,
 .pssc-datetime-row input {
     width: 100%;
@@ -171,6 +173,12 @@
     font-size: 0.82rem;
     line-height: 1.45;
 }
+
+#pssc-catalogue-progress { width: 100%; margin-top: 12px; }
+.pssc-catalogue-field { grid-template-columns: 86px minmax(0, 1fr); }
+#pssc-catalogue-generate:disabled { opacity: 0.65; cursor: wait; }
+.pssc-control-row[hidden] { display: none; }
+#pssc-catalogue-cancel[hidden], #pssc-catalogue-progress[hidden] { display: none; }
 
 .pssc-control-label {
     margin: 4px 0 8px;

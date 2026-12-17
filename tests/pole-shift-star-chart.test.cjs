@@ -21,8 +21,9 @@ const api = vm.runInNewContext(source.replace('return { init: initialize };', `r
     closestNorthStar, greenwichSiderealDegrees, controls, drawScene,
     parseConstellationFigures, constellationArc, constellationLines, parseRA, parseDEC,
     getObservationDate, setObservationDate, setSeasonDate, formatUTCDate,
-    shiftedSolarDate, formatSolarTime, labelNodes, syncTimeSliderFromInput
-};`) + '\nPSSC;', { document, window: { addEventListener() {} }, Date, Math });
+    shiftedSolarDate, formatSolarTime, labelNodes, syncTimeSliderFromInput,
+    catalogueStarVisible, catalogueArc
+};`) + '\nPSSC;', { document, window: { addEventListener() {} }, Date, Math, PoleShiftCatalogue: require('../pole-shift-catalogue.js') });
 const rad = degrees => degrees * Math.PI / 180;
 const deg = radians => radians * 180 / Math.PI;
 const near = (actual, expected, tolerance = 1e-10) => assert.ok(Math.abs(actual - expected) < tolerance, `${actual} != ${expected}`);
@@ -249,4 +250,16 @@ test('changing pole or habitat changes solar time without changing the UTC insta
     const pole = api.getViewState();
     assert.equal(pole.observationDate.getTime(), instant);
     assert.equal(api.formatSolarTime(pole), 'Undefined at the geographic pole');
+});
+
+test('production chart filtering agrees with observation tables across shifted habitats', () => {
+    const catalogue = require('../pole-shift-catalogue.js');
+    for (let i = 0; i < 150; i++) {
+        const s = state(-70 + i * 9.7 % 140, -180 + i * 27.3 % 360, -70 + i * 11.3 % 140, -180 + i * 31.1 % 360);
+        s.catalogueSettings = { minAltitude: 15, maxMagnitude: 3.5 };
+        const star = { ra: i * 37 % 360, dec: -85 + i * 13.1 % 170, mag: i % 7 - 1 };
+        const v = api.rotateSeason(api.vectorFromRaDec(star.ra, star.dec), s.skyRotationDeg, s.northPole);
+        const observation = catalogue.observe(star, s.shiftedLatitude, s.siderealDeg);
+        assert.equal(api.catalogueStarVisible(s, star, v), catalogue.eligible(star, observation.altitude, s.catalogueSettings));
+    }
 });

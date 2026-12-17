@@ -1870,13 +1870,30 @@
         const date = document.getElementById('pssc-catalogue-date');
         const status = document.getElementById('pssc-catalogue-status');
         const progress = document.getElementById('pssc-catalogue-progress');
+        const show = (element, visible) => {
+            element.hidden = !visible;
+            if (visible) element.style.removeProperty('display');
+            else element.style.setProperty('display', 'none', 'important');
+        };
+        const setBusy = busy => {
+            for (const control of [generate, year, time, mode, date, preset, altitude, magnitude, tables]) control.disabled = busy;
+            generate.textContent = busy ? 'Generating PDF...' : 'Download PDF Catalogue';
+            generate.setAttribute('aria-busy', String(busy));
+            cancel.disabled = false;
+            cancel.textContent = 'Cancel generation';
+            show(cancel, busy);
+            show(progress, busy);
+        };
         year.value = String(getObservationDate().getUTCFullYear());
         date.value = shiftedSolarDate(getObservationDate(), getViewState().shiftedLongitude).toISOString().slice(0, 10);
         const updateType = () => {
             const dated = mode.value === 'night' || mode.value === 'direction';
-            document.getElementById('pssc-catalogue-year-row').hidden = dated;
-            document.getElementById('pssc-catalogue-date-row').hidden = !dated;
+            show(document.getElementById('pssc-catalogue-year-row'), !dated);
+            show(document.getElementById('pssc-catalogue-date-row'), dated);
             document.querySelector('label[for="pssc-catalogue-time"]').textContent = mode.value === 'night' ? 'Start solar time' : 'Habitat solar time';
+            document.getElementById('pssc-catalogue-clock-help').textContent = dated
+                ? 'Choose the date and time on the shifted habitat\'s solar clock for this PDF. These are separate from the live UTC controls; conversion to UTC is automatic.'
+                : 'Choose a year and solar observing hour for the seasonal PDF. Its four reference dates are automatic; the live UTC controls are separate.';
             document.getElementById('pssc-catalogue-description').textContent = mode.value === 'night'
                 ? 'Six navigation charts at two-hour intervals over ten hours, starting on the selected habitat solar date. Dates roll past midnight. Selected hours may include daylight; this is not a darkness prediction. Adds a cover and guide.'
                 : mode.value === 'direction'
@@ -1885,11 +1902,22 @@
         };
         mode.addEventListener('change', () => { if (mode.value === 'night') time.value = '18:00'; updateType(); });
         updateType();
+        setBusy(false);
+        if (typeof PoleShiftCatalogue === 'undefined') {
+            generate.disabled = true;
+            generate.textContent = 'Catalogue tools unavailable';
+            status.textContent = 'Catalogue tools could not load. Reload this page to try again.';
+        } else status.textContent = 'Ready. Choose a catalogue type, then download.';
         let controller;
-        cancel.addEventListener('click', () => { if (controller) controller.abort(); });
+        cancel.addEventListener('click', () => {
+            if (controller) {
+                controller.abort();
+                cancel.disabled = true;
+                cancel.textContent = 'Cancelling...';
+            }
+        });
         generate.addEventListener('click', async () => {
             if (controller) return;
-            let started = false;
             try {
                 if (typeof PoleShiftCatalogue === 'undefined') throw new Error('Catalogue script is unavailable. Reload the page with all chart files present.');
                 if (!starCatalog.length || !figureConstellationsLoaded || !earthTexture) throw new Error('Wait for the full star catalogue, constellation figures and Earth texture to load, then try again.');
@@ -1912,11 +1940,7 @@
                 };
                 const entries = PoleShiftCatalogue.plan(options);
                 controller = new AbortController();
-                started = true;
-                generate.disabled = true;
-                year.disabled = time.disabled = mode.disabled = date.disabled = true;
-                preset.disabled = altitude.disabled = magnitude.disabled = tables.disabled = true;
-                cancel.hidden = progress.hidden = false;
+                setBusy(true);
                 progress.value = 0;
                 progress.max = entries.length;
                 const pdf = await PoleShiftCatalogue.generate(options, entry => renderCatalogueChart(base, theme, entry), {
@@ -1938,11 +1962,7 @@
                 if (error.name !== 'AbortError') console.error('Catalogue generation failed:', error);
             } finally {
                 controller = undefined;
-                if (started) {
-                    generate.disabled = year.disabled = time.disabled = mode.disabled = date.disabled = false;
-                    preset.disabled = altitude.disabled = magnitude.disabled = tables.disabled = false;
-                    cancel.hidden = progress.hidden = true;
-                }
+                setBusy(false);
             }
         });
     }
@@ -2077,4 +2097,14 @@
     return { init: initialize };
 })();
 
-window.addEventListener('load', PSSC.init);
+window.addEventListener('load', () => {
+    try {
+        PSSC.init();
+    } catch (error) {
+        console.error('Star chart initialization failed:', error);
+        const status = document.getElementById('pssc-catalogue-status');
+        if (status) status.textContent = 'The chart could not finish loading. Reload this page to try again.';
+        const generate = document.getElementById('pssc-catalogue-generate');
+        if (generate) { generate.disabled = true; generate.textContent = 'Chart tools unavailable'; }
+    }
+});

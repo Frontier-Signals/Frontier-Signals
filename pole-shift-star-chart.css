@@ -128,7 +128,9 @@
     background: #08202c;
 }
 
-.pssc-datetime-row input {
+.pssc-datetime-row input,
+.pssc-control-row input[type="date"],
+.pssc-control-row input[type="time"] {
     color-scheme: dark;
 }
 
@@ -178,7 +180,7 @@
 .pssc-catalogue-field { grid-template-columns: 86px minmax(0, 1fr); }
 #pssc-catalogue-generate:disabled { opacity: 0.65; cursor: wait; }
 .pssc-control-row[hidden] { display: none; }
-#pssc-catalogue-cancel[hidden], #pssc-catalogue-progress[hidden] { display: none; }
+#pssc-catalogue-cancel[hidden], #pssc-catalogue-progress[hidden] { display: none !important; }
 
 .pssc-control-label {
     margin: 4px 0 8px;

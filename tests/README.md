@@ -13,6 +13,7 @@ Optional browser checks require Playwright and a browser. Install Playwright in 
 ```sh
 node tests/pole-shift-time-browser.cjs
 node tests/pole-shift-catalogue-browser.cjs
+node tests/pole-shift-catalogue-ui-browser.cjs
 ```
 
 The catalogue browser check verifies both direct-file and HTTP loading, generates both PDF editions with different map styles, checks preservation of the live controls and canvas, and exercises cancellation and polar-habitat validation. Its PDF samples are written under `output/pdf/catalogue-verification/`. These are test outputs and do not need publishing.
@@ -30,3 +31,5 @@ The catalogue browser check also downloads northern and southern direction finde
 Observation tables are enabled by default and add variable page counts to the base editions above. Tables group named reference stars by UTC instant, paginate all eligible rows, and explicitly report empty results. Browser tests exercise custom altitude/magnitude limits, the field-print preset for every edition, tables-off output and empty tables. Python verification independently recalculates every printed row's altitude and true azimuth from the reference-star coordinates and UTC instant, checks limits and margins, and checks the light field-print palette. Unit tests cover inclusive filter boundaries, undefined zenith azimuth, grouping, pagination and exact altitude-cutoff intersections. The live chart/time-zone browser regression remains separate.
 
 Publish the chart HTML/CSS/JS, `pole-shift-catalogue.js`, the existing `pole-shift-star-chart-assets.js`, and the updated tutorial together. Scripts and tests stay under `public`; generated verification PDFs and PNGs are optional development outputs.
+
+After editing any chart stylesheet or script, run `node scripts/version-pole-chart-page.cjs` from `public` and publish the updated HTML alongside the changed assets. It stamps content-fingerprinted URLs so a new page release does not reuse an older cached asset bundle. Critical hidden-state CSS is also embedded in the HTML, and control visibility is enforced during initialization and generation. The UI browser regression covers old stylesheets, script-loading failures, JavaScript-disabled startup, date/year switching, successful downloads, cancellation and validation failures.
